@@ -1,5 +1,5 @@
 // Service Worker для базового офлайн-режима
-const CACHE_NAME = 'portfolio-v2.22.1';
+const CACHE_NAME = 'portfolio-v2.22.2';
 const urlsToCache = [
   '/',
   '/index.html',

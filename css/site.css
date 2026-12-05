@@ -46,6 +46,8 @@
   /* The whole interface scales with the screen: one unit of 16px, growing as 1vw above 1600px. */
   --u:max(16px,1vw);
   --label-size:max(14px,.75vw);
+  --bar-row-height:calc(3.125*var(--u));
+  --dock-height:calc(3.5*var(--label-size));
   --gut:calc(2*var(--u));
   --section:calc(6*var(--u));
   /* Sizes are written as the reference's font sizes, then converted so letters come out the same height.
@@ -106,7 +108,7 @@ html.lenis,html.lenis body{height:auto}
 /* ------- Navigation pill ------- */
 .bar{position:fixed;top:var(--u);left:50%;z-index:60;width:calc(32*var(--u));max-width:calc(100vw - 32px);translate:-50% 0}
 .bar-pill{background:#000;color:#fff;border-radius:4px}
-.bar-row{display:grid;grid-template-columns:calc(3*var(--u)) 1fr calc(3*var(--u));align-items:center;height:calc(3.125*var(--u));padding-inline:var(--u)}
+.bar-row{display:grid;grid-template-columns:calc(3*var(--u)) 1fr calc(3*var(--u));align-items:center;height:var(--bar-row-height);padding-inline:var(--u)}
 .wordmark{
   justify-self:center;font:400 calc(1.56*var(--u))/1 var(--serif);letter-spacing:.06em;text-transform:uppercase;text-decoration:none;white-space:nowrap;letter-spacing:0}
 .wordmark small{font-size:1em}
@@ -204,9 +206,15 @@ html.lenis,html.lenis body{height:auto}
 }
 /* Parked under the bar, a flipping button turns over in front of it, not behind it. */
 .dock:has(.flip:hover),.dock:has(.flip:focus-visible){z-index:61}
-.dock .flip{display:block;--face:3.5em}
+.dock .flip{display:block;--face:var(--dock-height)}
 .dock .flip-face{padding-inline:.3em;white-space:normal;text-align:center;line-height:1.1}
-.motion-ready .dock{bottom:auto;top:0;transform:translateY(var(--dock-y,0));will-change:transform}
+.motion-ready .dock{
+  bottom:auto;top:0;will-change:transform;
+  transform:translateY(max(var(--dock-y,0px),var(--bar-bottom,calc(var(--u) + var(--bar-row-height)))));
+}
+@media (width > 640px) and (height > 500px){
+  .bar-list{max-height:calc(100svh - 2*var(--u) - var(--bar-row-height) - var(--dock-height))}
+}
 /* On a phone, upright or on its side, the buttons sit under the hero and scroll away with it: parked under the bar they
    would take a third of a landscape screen. js/motion.js parks them on the same condition. */
 @media (max-width:640px),(max-height:500px){

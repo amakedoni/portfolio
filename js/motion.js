@@ -354,6 +354,7 @@
     offset: Number(el.dataset.crestRibbon),
     pivot: el.dataset.crestPivot,
   }));
+  const bar = document.querySelector('.bar');
   const dock = document.querySelector('[data-dock]');
   const scrubEl = document.querySelector('[data-scrub]');
   const footWord = document.querySelector('[data-foot-word]');
@@ -374,7 +375,6 @@
   // Matches the CSS that leaves the buttons under the hero on a phone, upright or on its side.
   const dockScrolls = window.matchMedia('(max-width: 640px), (max-height: 500px)');
   let dockH = 52;
-  let dockParked = 66;
   let unit = 16;
   let lastY = -1;
   let lenis = null;
@@ -549,7 +549,6 @@
     }
     if (dock) dockH = dock.offsetHeight || 52;
     unit = parseFloat(getComputedStyle(document.body).fontSize) || 16;
-    dockParked = (document.querySelector('.bar-row')?.getBoundingClientRect().bottom ?? 66);
     // Lenis caches the page height; keep it honest whenever the layout changes.
     lenis?.resize();
     lastY = -1;
@@ -661,7 +660,7 @@
     lastY = y;
 
     if (dock && !dockScrolls.matches) {
-      dock.style.setProperty('--dock-y', `${Math.max(dockParked, vh - dockH - unit - y)}px`);
+      dock.style.setProperty('--dock-y', `${vh - dockH - unit - y}px`);
     }
     if (floorsEl && panels.length) {
       const progress = clamp((y - floorsTop) / Math.max(1, floorsHeight - vh));
@@ -800,7 +799,15 @@
     shakeCrestRibbons();
 
     window.addEventListener('resize', measure);
-    if ('ResizeObserver' in window) new ResizeObserver(measure).observe(document.body);
+    if ('ResizeObserver' in window) {
+      new ResizeObserver(measure).observe(document.body);
+      if (bar && dock) {
+        // Follow the menu's height even while page scrolling is paused.
+        new ResizeObserver(() => {
+          dock.style.setProperty('--bar-bottom', `${bar.getBoundingClientRect().bottom}px`);
+        }).observe(bar);
+      }
+    }
     requestAnimationFrame(loop);
   }
 

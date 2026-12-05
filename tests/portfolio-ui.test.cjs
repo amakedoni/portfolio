@@ -231,14 +231,29 @@ test('the footer word finishes revealing at the end of the document', async () =
   }
 });
 
-test('the dock starts at the bottom and parks under the navigation', async () => {
+test('the dock starts at the bottom, parks under the navigation and follows the menu', async () => {
   const { context, page } = await openPage();
-  const reelTop = await docTop(page, '[data-reel]');
-  await jumpTo(page, 0);
-  await page.waitForFunction(() => document.querySelector('.dock').getBoundingClientRect().bottom > window.innerHeight - 20);
-  await jumpTo(page, reelTop);
-  await page.waitForFunction(() => Math.abs(document.querySelector('.dock').getBoundingClientRect().top - document.querySelector('.bar-row').getBoundingClientRect().bottom) < 2);
-  await context.close();
+  const waitForDock = (open) => page.waitForFunction((open) => {
+    const bar = document.querySelector('.bar').getBoundingClientRect();
+    const row = document.querySelector('.bar-row').getBoundingClientRect();
+    const dock = document.querySelector('.dock').getBoundingClientRect();
+    return (open ? bar.bottom > row.bottom + 50 : bar.bottom - row.bottom < 1)
+      && Math.abs(dock.top - bar.bottom) < 1;
+  }, open, { timeout: 2500 });
+  try {
+    await page.waitForFunction(() => document.querySelector('.dock').getBoundingClientRect().bottom > window.innerHeight - 20);
+    await jumpTo(page, await docTop(page, '[data-reel]'));
+    await waitForDock(false);
+
+    await page.locator('.menu-toggle').click();
+    await page.waitForFunction(() => document.querySelector('.bar-panel').style.height === 'auto');
+    await waitForDock(true);
+
+    await page.keyboard.press('Escape');
+    await waitForDock(false);
+  } finally {
+    await context.close();
+  }
 });
 
 test('floors share one pinned stage: colour and content swap as each image crosses', async () => {
@@ -1092,7 +1107,7 @@ test('a parked button flips in front of the top bar', async () => {
   assert.ok(dock > bar, `Dock ${dock} should sit above bar ${bar} while a button flips`);
   await page.mouse.move(5, 500);
   const [restDock, restBar] = await order();
-  assert.ok(restDock < restBar, 'The open menu must still cover the dock at rest');
+  assert.ok(restDock < restBar, 'The dock returns to its normal layer when the button is no longer flipping');
   await context.close();
 });
 
