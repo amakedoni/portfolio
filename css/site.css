@@ -172,6 +172,7 @@ html.lenis,html.lenis body{height:auto}
 .is-open .mi-sub li:nth-child(2){transition-delay:.18s}
 .is-open .mi-sub li:nth-child(3){transition-delay:.24s}
 .is-open .mi-sub li:nth-child(4){transition-delay:.3s}
+.is-open .mi-sub li:nth-child(5){transition-delay:.36s}
 .mi-sub a{display:block;padding:calc(.45*var(--u)) calc(.5*var(--u));font:400 var(--label-size)/1 var(--label);letter-spacing:.02em;text-transform:uppercase;text-decoration:none;opacity:.72;transition:opacity .25s linear,translate .3s var(--fancy)}
 .mi-sub a:focus-visible{opacity:1;translate:6px 0}
 @media (hover:hover){.mi-sub a:hover{opacity:1;translate:6px 0}}
@@ -360,6 +361,7 @@ html.lenis,html.lenis body{height:auto}
 .floors-sticky{position:relative;overflow-x:clip}
 .fp{position:relative;display:grid;justify-items:center;background:var(--bg);color:var(--txt);padding:var(--section) var(--gut)}
 .fp--finly{--ink:#00321c;--txt:#00150c}
+.fp--spectrum{--ink:#39001a;--txt:#240010}
 .fp--tablets{--ink:#3a1500;--txt:#1f0b00}
 .fp--cubesat{--ink:#c9c6ff;--txt:#fff}
 .fp--trophy{--ink:#3d2c00;--txt:#241a00}
@@ -384,7 +386,7 @@ html.lenis,html.lenis body{height:auto}
 .fp-shape{display:block;width:100%;height:100%}
 
 /* Pinned mode */
-.motion-ready .floors{height:calc(4*150lvh + 100lvh)}
+.motion-ready .floors{height:calc(var(--floor-count)*150lvh + 100lvh)}
 .motion-ready .floors-sticky{position:sticky;top:0;height:100lvh;overflow:clip;background:var(--floor-bg,var(--mint));transition:background-color .75s cubic-bezier(.25,.46,.45,.94)}
 .motion-ready .fp{position:absolute;inset:0;background:none;padding:calc(7.5*var(--u)) var(--gut) var(--u);align-content:center;visibility:hidden}
 .motion-ready .fp.is-live{visibility:visible}
@@ -486,6 +488,7 @@ html.lenis,html.lenis body{height:auto}
 .tool-tag{text-decoration:none;transition:background-color .2s var(--fancy),color .2s var(--fancy)}
 /* Each project keeps its floor's colour wherever it is named. */
 .tool-tag[href="#case-finly"]{background:var(--mint)}
+.tool-tag[href="#case-spectrum"]{background:var(--pink)}
 .tool-tag[href="#case-tablets"]{background:var(--tangerine)}
 .tool-tag[href="#case-cubesat"]{background:var(--ultra);color:#fff}
 .tool-tag:hover,.tool-tag:focus-visible{background:#000;color:#fff}

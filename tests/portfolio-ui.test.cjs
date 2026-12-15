@@ -9,6 +9,7 @@ const { chromium } = require('playwright');
 const root = path.resolve(__dirname, '..');
 const port = Number(process.env.PORTFOLIO_TEST_PORT || 41739);
 const origin = `http://127.0.0.1:${port}`;
+const floorTitles = ['Finly', 'Spectrum', 'MAI Tablets', 'CubeSat', 'Recognition'];
 const chromePath = process.env.PORTFOLIO_CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
 let server;
@@ -168,8 +169,8 @@ test('the interface scales with the screen like the reference', async () => {
 test('each floor shape shows its own photo', async () => {
   const { context, page } = await openPage();
   const photos = await page.evaluate(() => [...document.querySelectorAll('.fp-media image')].map((image) => image.getAttribute('href')));
-  assert.equal(photos.length, 4);
-  assert.equal(new Set(photos).size, 4, 'No floor repeats a photo');
+  assert.equal(photos.length, floorTitles.length);
+  assert.equal(new Set(photos).size, photos.length, 'No floor repeats a photo');
   for (const photo of photos) {
     const response = await page.request.get(`${origin}${photo}`);
     assert.ok(response.ok(), `${photo} should load`);
@@ -262,9 +263,10 @@ test('floors share one pinned stage: colour and content swap as each image cross
     const el = document.querySelector('[data-floors]');
     return { top: el.getBoundingClientRect().top + window.scrollY, height: el.offsetHeight, vh: window.innerHeight };
   });
-  const step = (floors.height - floors.vh) / 4;
+  const step = (floors.height - floors.vh) / floorTitles.length;
+  assert.equal(step, 1.5 * floors.vh, 'Each floor keeps a full 150vh of scrolling');
   const seen = [];
-  for (let index = 0; index < 4; index += 1) {
+  for (let index = 0; index < floorTitles.length; index += 1) {
     await jumpTo(page, floors.top + step * (index + 0.5));
     await page.waitForTimeout(650);
     seen.push(await page.evaluate(() => {
@@ -275,18 +277,18 @@ test('floors share one pinned stage: colour and content swap as each image cross
         pinned: Math.abs(sticky.getBoundingClientRect().top) < 1,
         activeCount: active.length,
         live: document.querySelectorAll('.fp.is-live').length,
-        title: active[0].querySelector('.fp-title .sr-only').textContent.trim(),
+        title: [...active[0].querySelectorAll('.fp-title .sr-only')].map((line) => line.textContent.trim()).join(' '),
         shown: active[0].querySelectorAll('.fp-piece.show').length === active[0].querySelectorAll('.fp-piece').length,
         colour: getComputedStyle(sticky).backgroundColor,
         mediaInView: media.top < window.innerHeight && media.bottom > 0,
       };
     }));
   }
-  assert.deepEqual(seen.map((item) => item.title), ['Finly', 'MAI', 'CubeSat', 'Recognition']);
+  assert.deepEqual(seen.map((item) => item.title), floorTitles);
   for (const item of seen) {
     assert.ok(item.pinned && item.activeCount === 1 && item.live === 1 && item.shown && item.mediaInView, JSON.stringify(item));
   }
-  assert.equal(new Set(seen.map((item) => item.colour)).size, 4, 'Each floor has its own colour');
+  assert.equal(new Set(seen.map((item) => item.colour)).size, floorTitles.length, 'Each floor has its own colour');
   // Scrolling back returns to the earlier floor.
   await jumpTo(page, floors.top + step * 0.5);
   await page.waitForTimeout(650);
@@ -300,7 +302,7 @@ test('the image travels from below the stage to above it within its floor', asyn
     const el = document.querySelector('[data-floors]');
     return { top: el.getBoundingClientRect().top + window.scrollY, height: el.offsetHeight, vh: window.innerHeight };
   });
-  const step = (floors.height - floors.vh) / 4;
+  const step = (floors.height - floors.vh) / floorTitles.length;
   const media = page.locator('.fp--finly [data-panel-media]');
   await jumpTo(page, floors.top + 1);
   const start = await media.boundingBox();
@@ -349,7 +351,7 @@ test('floor text meets contrast minimums on its own colour', async () => {
     const styles = getComputedStyle(floor);
     return { bg: styles.backgroundColor, text: styles.color, ink: getComputedStyle(floor.querySelector('.fp-kicker')).color };
   }));
-  assert.equal(pairs.length, 4);
+  assert.equal(pairs.length, floorTitles.length);
   for (const { bg, text, ink } of pairs) {
     assert.ok(contrast(parseColor(text), parseColor(bg)) >= 4.5, `Body ${text} on ${bg}`);
     assert.ok(contrast(parseColor(ink), parseColor(bg)) >= 4.5, `Kicker ${ink} on ${bg}`);
@@ -744,7 +746,7 @@ test('reading text and labels stay at legible sizes', async () => {
 
 test('each built project tells its problem, decision and result', async () => {
   const { context, page } = await openPage();
-  for (const id of ['case-finly', 'case-tablets', 'case-cubesat']) {
+  for (const id of ['case-finly', 'case-spectrum', 'case-tablets', 'case-cubesat']) {
     assert.deepEqual(await page.locator(`#${id} .case-story dt`).allTextContents(), ['Problem', 'Decision', 'Result'], id);
   }
   await context.close();
@@ -945,6 +947,23 @@ test('the bio always swaps the X, and project files keep their spec card in view
   await context.close();
 });
 
+test('Spectrum is reachable from Work, its floor, tools and the footer and links to the team repository', async () => {
+  const { context, page } = await openPage({ reducedMotion: 'reduce' });
+  for (const selector of ['#m-work', '.fp--spectrum', '.tool-list', '.foot']) {
+    assert.ok(await page.locator(`${selector} a[href="#case-spectrum"]`).count(), selector);
+  }
+  await page.locator('.fp--spectrum .flip').click();
+  await page.waitForURL(`${origin}/#case-spectrum`);
+  assert.ok(await page.locator('#case-spectrum .case-floor').evaluate((el) => {
+    const top = el.getBoundingClientRect().top;
+    return top >= document.querySelector('.bar').getBoundingClientRect().bottom && top < innerHeight;
+  }));
+  const source = page.locator('#case-spectrum .case-actions a');
+  assert.equal(await source.getAttribute('href'), 'https://github.com/EconomCapital322/econom-capital');
+  assert.equal(await source.getAttribute('rel'), 'noopener');
+  await context.close();
+});
+
 test('MAI Tablets links to both of its repositories', async () => {
   const { context, page } = await openPage();
   const links = await page.locator('#case-tablets .case-actions a').evaluateAll((items) => items.map((a) => [a.textContent.trim(), a.href, a.rel]));
@@ -1034,22 +1053,41 @@ test('the favicon is the helmet logo, and the reel starts without downloading to
   assert.equal(reel.toString('latin1', first + 4, first + 8), 'moov', 'The index sits right after the header');
 });
 
-test('both resume downloads are built from the one resume page', () => {
+test('both resume downloads share the one-page resume, links and project order', () => {
   const { execFileSync } = require('node:child_process');
   const source = fs.readFileSync(path.join(root, 'resume', 'resume.html'), 'utf8');
   const links = [...new Set([...source.matchAll(/<a [^>]*href="([^"]+)"/g)].map(([, href]) => href))];
   const pdf = fs.readFileSync(path.join(root, 'resume.pdf'), 'latin1');
-  assert.equal(pdf.match(/\/Count (\d+)/)[1], '2', 'The PDF is two pages');
+  assert.equal(pdf.match(/\/Count (\d+)/)[1], '1', 'The PDF fits on one page');
   const boxes = [...pdf.matchAll(/\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/g)].map(([, w, h]) => [Number(w), Number(h)]);
   assert.ok(boxes.length && boxes.every(([w, h]) => Math.abs(w - 595) < 1 && Math.abs(h - 842) < 1), 'The PDF is A4');
   for (const href of links) assert.ok(pdf.includes(`/URI (${href})`), `The PDF links ${href}`);
   const docx = path.join(root, 'resume.docx');
   const parts = execFileSync('unzip', ['-Z1', docx], { encoding: 'utf8' });
+  const mark = fs.readFileSync(path.join(root, 'resume', 'crest.png'));
+  const image = parts.split(/\r?\n/).find((file) => file.startsWith('word/media/') && file.endsWith('.png'));
+  assert.ok(image && execFileSync('unzip', ['-p', docx, image]).equals(mark), 'Word embeds the current portfolio mark');
+  const arches = [...source.matchAll(/<path fill="var\(--(\w+)\)"/g)].map(([, color]) => color);
+  const accents = [...source.matchAll(/<article class="case" data-color="(\w+)"/g)].map(([, color]) => color);
+  assert.deepEqual(arches, [...accents, 'gold'], 'The helmet follows the four project colours');
   for (const font of ['Forum-Regular', 'Oswald-Bold', 'Roboto-Regular', 'Roboto-Bold']) assert.ok(parts.includes(`word/fonts/${font}.ttf`), `The DOCX embeds ${font}`);
-  const words = execFileSync('unzip', ['-p', docx, 'word/document.xml'], { encoding: 'utf8', maxBuffer: 1 << 24 }).replace(/<[^>]+>/g, '');
+  const xml = execFileSync('unzip', ['-p', docx, 'word/document.xml'], { encoding: 'utf8', maxBuffer: 1 << 24 });
+  assert.doesNotMatch(xml, /<w:tbl>|<w:br w:type="page"/, 'The Word resume has a single text flow');
+  const words = xml.replace(/<[^>]+>/g, '');
   const lede = source.match(/<p class="lede">([^<]+)</)[1];
   assert.ok(words.includes(lede), 'The DOCX carries the same summary as the PDF');
-  for (const [, name] of source.matchAll(/<h3 class="d case-name">([^<]+)</g)) assert.ok(words.includes(name.toUpperCase()), `The DOCX has ${name}`);
+  const names = [...source.matchAll(/<h3 class="case-name">([^<]+)</g)].map(([, name]) => name);
+  assert.deepEqual(names, ['Finly', 'Spectrum', 'МАИ Таблетки', 'CubeSat']);
+  let position = -1;
+  for (const name of names) {
+    const index = words.indexOf(name);
+    assert.ok(index > position, `The DOCX has ${name} in reading order`);
+    position = index;
+  }
+  const site = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  for (const ext of ['pdf', 'docx']) {
+    assert.ok(site.includes(`href="resume.${ext}" download="Alexander-Makedonskiy-Fullstack.${ext}"`));
+  }
   const rels = execFileSync('unzip', ['-p', docx, 'word/_rels/document.xml.rels'], { encoding: 'utf8' });
   for (const href of links) assert.ok(rels.includes(`Target="${href.replace(/&/g, '&amp;')}"`), `The DOCX links ${href}`);
 });

@@ -34,6 +34,10 @@
       { line: 0, at: 0, id: 's-piggy', x: -1.18, y: -0.1, w: 1.14, h: 0.9 },
       { line: 0, at: 0.99, id: 's-coin', x: 0.42, y: 0.02, w: 0.44, h: 0.54, delay: -0.5 },
     ],
+    spectrum: [
+      { line: 0, at: 0, id: 's-adding-machine', x: -0.86, y: -0.18, w: 0.82, h: 1.04, delay: -0.2 },
+      { line: 0, at: 0.99, id: 's-percent', x: 0.8, y: 0.01, w: 0.7, h: 0.77, delay: -0.7 },
+    ],
     tablets: [
       { line: 0, at: 0.99, id: 's-alarm', x: 0.4, y: -0.3, w: 1.06, h: 1.22, delay: -0.3 },
       { line: 1, at: 0, id: 's-bottle', x: -0.46, y: 0.16, w: 0.4, h: 0.58, delay: -0.6 },
@@ -300,6 +304,7 @@
 
   function setupFloors() {
     if (!floorsEl || !sticky || panels.length < 2) return;
+    floorsEl.style.setProperty('--floor-count', panels.length);
     panels.forEach((panel, index) => {
       collectPieces(panel);
       panel.el.classList.toggle('is-live', index === 0);

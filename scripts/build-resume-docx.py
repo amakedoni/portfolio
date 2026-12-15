@@ -1,12 +1,8 @@
 #!/usr/bin/env python3
-"""Builds resume.docx from resume/resume.html, so the editable copy can never drift from the PDF.
+"""Build the editable, single-column resume from resume/resume.html with python-docx.
 
-Word can't draw the PDF's black sheet, rounded posters or stickers, so this is the same resume on white paper:
-the black head, the floors' colours as shaded cells, the same order and words. Static faces stand in for the
-PDF's variable one (Oswald Bold for the heading face, Roboto for body and labels, Forum for the name), and are
-embedded so the file looks the same on a machine without them. Their TTFs live in resume/fonts/ttf.
-
-Needs python-docx: pip install python-docx
+Keep contacts, dates and links in the reading order of the body. Right-aligned
+tabs place the dates at the margin without splitting a project across cells.
 """
 import re
 import sys
@@ -15,10 +11,9 @@ import zipfile
 from pathlib import Path
 
 from docx import Document
-from docx.enum.table import WD_TABLE_ALIGNMENT, WD_CELL_VERTICAL_ALIGNMENT
-from docx.enum.text import WD_ALIGN_PARAGRAPH
-from docx.oxml import OxmlElement
-from docx.oxml.ns import qn
+from docx.enum.text import WD_TAB_ALIGNMENT, WD_TAB_LEADER
+from docx.oxml import OxmlElement, parse_xml
+from docx.oxml.ns import nsdecls, qn
 from docx.opc.constants import RELATIONSHIP_TYPE as RT
 from docx.shared import Mm, Pt, RGBColor
 
@@ -27,346 +22,201 @@ SOURCE = ROOT / 'resume' / 'resume.html'
 OUTPUT = ROOT / 'resume.docx'
 FONTS = ROOT / 'resume' / 'fonts' / 'ttf'
 
-PALETTE = {'mint': '00C26E', 'tangerine': 'FF7A00', 'ultra': '2A1FFF', 'gold': 'FFC400', 'violet': '7B2FF2', 'pink': 'FF3D8B', 'red': 'FF2A00'}
-BASE, PANEL = '0B0B0B', '171717'
+INK, SECONDARY, BLUE = '101014', '424855', '2922CB'
 DISPLAY, BODY, SERIF = 'Oswald', 'Roboto', 'Forum'
 EMBED = {SERIF: {'Regular': 'Forum-Regular.ttf'}, DISPLAY: {'Bold': 'Oswald-Bold.ttf'}, BODY: {'Regular': 'Roboto-Regular.ttf', 'Bold': 'Roboto-Bold.ttf'}}
 
 
-# Word refuses properties out of schema order, and python-docx only orders the ones it knows.
-RPR_AFTER_SPACING = ('w:w', 'w:kern', 'w:position', 'w:sz', 'w:szCs', 'w:highlight', 'w:u', 'w:effect', 'w:bdr', 'w:shd',
-                     'w:fitText', 'w:vertAlign', 'w:rtl', 'w:cs', 'w:em', 'w:lang', 'w:eastAsianLayout', 'w:specVanish', 'w:oMath')
-PPR_AFTER_BORDER = ('w:shd', 'w:tabs', 'w:suppressAutoHyphens', 'w:kinsoku', 'w:wordWrap', 'w:overflowPunct', 'w:topLinePunct',
-                    'w:autoSpaceDE', 'w:autoSpaceDN', 'w:bidi', 'w:adjustRightInd', 'w:snapToGrid', 'w:spacing', 'w:ind',
-                    'w:contextualSpacing', 'w:mirrorIndents', 'w:suppressOverlap', 'w:jc', 'w:textDirection', 'w:textAlignment',
-                    'w:textboxTightWrap', 'w:outlineLvl', 'w:divId', 'w:cnfStyle', 'w:rPr', 'w:sectPr', 'w:pPrChange')
-
-
-# ------- Reading the page -------
-
-def load():
-    html = SOURCE.read_text(encoding='utf-8')
-    body = re.search(r'<body>(.*)</body>', html, re.S).group(1)
-    return ET.fromstring('<body>' + body + '</body>')
-
-
-def classes(el):
-    return (el.get('class') or '').split()
-
-
-def find(el, cls, tag='*'):
-    return [e for e in el.iter(tag) if cls in classes(e)]
-
-
 def text(el):
-    return re.sub(r'\s+', ' ', ''.join(el.itertext())).strip()
+    return ' '.join(''.join(el.itertext()).split())
 
 
-def colours(el):
-    """The poster colour and its ink, from the inline --c and --on-c the page sets."""
-    style = el.get('style') or ''
-    c = re.search(r'--c:var\(--(\w+)\)', style)
-    ink = re.search(r'--on-c:#(\w+)', style)
-    ink = ink.group(1).upper() if ink else 'FFFFFF'
-    return PALETTE[c.group(1)] if c else BASE, ink * 2 if len(ink) == 3 and ink == ink[0] * 3 else ink
+def styles(doc):
+    # Remove the default theme fonts and the built-in Title border. Preserve
+    # outline levels, list numbering and keep-with-next on the native styles.
+    for name, font, size, leading, bold, color in [
+        ('Normal', BODY, 10.5, 13.5, False, INK),
+        ('Title', SERIF, 31, 36, False, 'FFFFFF'),
+        ('Heading 1', DISPLAY, 13.5, 21, True, INK),
+        ('Heading 2', BODY, 13, 17, True, INK),
+        ('List Bullet', BODY, 10.5, 13.5, False, INK),
+    ]:
+        style = doc.styles[name]
+        for prop in style.element.xpath('./w:rPr | ./w:pPr/w:pBdr | ./w:pPr/w:contextualSpacing'):
+            prop.getparent().remove(prop)
+        style.font.name, style.font.size, style.font.bold = font, Pt(size), bold
+        style.font.color.rgb = RGBColor.from_string(color)
+        style.font.all_caps = name in ('Title', 'Heading 1')
+        fmt = style.paragraph_format
+        fmt.line_spacing, fmt.space_before, fmt.space_after = Pt(leading), Pt(0), Pt(0)
+    doc.styles['Normal'].paragraph_format.tab_stops.add_tab_stop(
+        doc.sections[0].page_width - doc.sections[0].left_margin - doc.sections[0].right_margin,
+        WD_TAB_ALIGNMENT.RIGHT)
+    lang = OxmlElement('w:lang')
+    lang.set(qn('w:val'), 'ru-RU')
+    doc.styles['Normal'].element.rPr.append(lang)
 
 
-def upper(s):
-    return s.upper()
-
-
-# ------- Writing Word -------
-
-def rgb(hexstr):
-    return RGBColor.from_string(hexstr)
-
-
-def run(p, s, font=BODY, size=8.5, bold=False, color='000000', caps=False, spacing=None):
-    r = p.add_run(upper(s) if caps else s)
-    r.font.name, r.font.size, r.font.bold, r.font.color.rgb = font, Pt(size), bold, rgb(color)
-    r._element.rPr.rFonts.set(qn('w:hAnsi'), font)
-    r._element.rPr.rFonts.set(qn('w:cs'), font)
-    if spacing is not None:
-        sp = OxmlElement('w:spacing')
-        sp.set(qn('w:val'), str(spacing))
-        r._element.rPr.insert_element_before(sp, *RPR_AFTER_SPACING)
-    return r
-
-
-def para(container, before=0, after=0, line=1.15, align=None):
-    p = container.add_paragraph()
-    f = p.paragraph_format
-    f.space_before, f.space_after, f.line_spacing = Pt(before), Pt(after), line
-    if align:
-        p.alignment = align
+def paragraph(doc, style='Normal', before=0, leading=None):
+    p = doc.add_paragraph(style=style)
+    p.paragraph_format.space_before = Pt(before)
+    if leading:
+        p.paragraph_format.line_spacing = Pt(leading)
     return p
 
 
-def link(p, url, s, **kw):
-    """A run inside a real hyperlink, which python-docx has no helper for."""
-    rid = p.part.relate_to(url, RT.HYPERLINK, is_external=True)
-    h = OxmlElement('w:hyperlink')
-    h.set(qn('r:id'), rid)
-    r = run(p, s, **kw)
-    r.font.underline = False
-    h.append(r._element)
-    p._p.append(h)
+def small(p, value, bold=False, color=SECONDARY):
+    """Secondary text, even when it shares the line with a heading."""
+    r = p.add_run(value)
+    r.font.name, r.font.size, r.font.bold = BODY, Pt(10), bold
+    r.font.color.rgb, r.font.all_caps = RGBColor.from_string(color), False
     return r
 
 
-def shade(cell, fill):
-    shd = OxmlElement('w:shd')
-    shd.set(qn('w:val'), 'clear')
-    shd.set(qn('w:color'), 'auto')
-    shd.set(qn('w:fill'), fill)
-    cell._tc.get_or_add_tcPr().append(shd)
-
-
-def margins(cell, top=3, right=3.5, bottom=3.5, left=3.5):
-    mar = OxmlElement('w:tcMar')
-    for side, mm in (('top', top), ('start', left), ('bottom', bottom), ('end', right)):
-        e = OxmlElement(f'w:{side}')
-        e.set(qn('w:w'), str(int(Mm(mm).twips)))
-        e.set(qn('w:type'), 'dxa')
-        mar.append(e)
-    cell._tc.get_or_add_tcPr().append(mar)
-
-
-def borders(table, **sides):
-    """Clears every table border, then draws the ones asked for as (size in eighths of a point, colour)."""
-    tblPr = table._tbl.tblPr
-    b = OxmlElement('w:tblBorders')
-    for side in ('top', 'left', 'bottom', 'right', 'insideH', 'insideV'):
-        e = OxmlElement(f'w:{side}')
-        size, color = sides.get(side, (0, 'auto'))
-        e.set(qn('w:val'), 'single' if size else 'nil')
-        if size:
-            e.set(qn('w:sz'), str(size))
-            e.set(qn('w:color'), color)
-        b.append(e)
-    old = tblPr.find(qn('w:tblBorders'))
-    if old is not None:
-        tblPr.remove(old)
-    tblPr.insert_element_before(b, 'w:shd', 'w:tblLayout', 'w:tblCellMar', 'w:tblLook', 'w:tblCaption', 'w:tblDescription')
-
-
-def gap(table, size=12):
-    """The site's hairline gap between posters, drawn as white rules inside the table so it keeps to the margin."""
-    borders(table, insideH=(size, 'FFFFFF'), insideV=(size, 'FFFFFF'))
-
-
-def table(doc, rows, cols, widths):
-    t = doc.add_table(rows=rows, cols=cols)
-    t.alignment = WD_TABLE_ALIGNMENT.CENTER
-    t.autofit = False
-    borders(t)
-    for row in t.rows:
-        for cell, w in zip(row.cells, widths):
-            cell.width = Mm(w)
-    return t
-
-
-def first(cell):
-    """A fresh cell holds one empty paragraph; use it rather than leaving a blank line on top."""
-    p = cell.paragraphs[0]
-    p.paragraph_format.space_before = p.paragraph_format.space_after = Pt(0)
-    p.paragraph_format.line_spacing = 1.0
-    return p
-
-
-def label(p, s, color, size=6.8):
-    run(p, s, bold=True, size=size, color=color, caps=True, spacing=16)
-
-
-def tags(cell, items, color, before=3):
-    """The white tags, as Word can set them: tracked bold capitals, split by dots."""
-    p = para(cell, before=before, line=1.25)
-    for i, item in enumerate(items):
+def links(p, items, *, separator='   ·   '):
+    for i, a in enumerate(items):
         if i:
-            run(p, '  ·  ', bold=True, size=6.8, color=color)
-        href = item.get('href')
-        if href:
-            # Underlined rather than arrowed: none of the embedded faces has an arrow, and Word would reach for an emoji.
-            link(p, href, text(item), font=BODY, size=6.8, bold=True, color=color, caps=True, spacing=16).font.underline = True
-        else:
-            label(p, text(item), color)
-    return p
+            small(p, separator)
+        h = OxmlElement('w:hyperlink')
+        h.set(qn('r:id'), p.part.relate_to(a.attrib['href'], RT.HYPERLINK, is_external=True))
+        h.append(small(p, text(a), bold=True, color=BLUE)._r)
+        p._p.append(h)
 
 
-def plus(cell, items, color, size=8.5):
-    for li in items:
-        p = para(cell, before=1.5, line=1.15)
-        p.paragraph_format.left_indent = Mm(4)
-        p.paragraph_format.first_line_indent = Mm(-4)
-        run(p, '+\t', bold=True, size=size, color=color)
-        p.paragraph_format.tab_stops.add_tab_stop(Mm(4))
-        run(p, text(li), size=size, color=color)
+def shade(target, fill):
+    shd = OxmlElement('w:shd')
+    shd.set(qn('w:fill'), fill)
+    target.insert_element_before(shd, 'w:spacing', 'w:ind', 'w:jc')
 
 
-def heading(doc, s, before=10, new_page=False):
-    p = para(doc, before=0 if new_page else before, after=4, line=1.0)
-    run(p, s, font=DISPLAY, size=19, bold=True, caps=True)
+def inline(p, el, tint=None):
+    """Preserve inline emphasis, including a metric in the middle of a sentence."""
+    if el.text:
+        p.add_run(el.text)
+    for child in el:
+        if child.tag != 'strong':
+            raise ValueError(f'Unsupported inline element: {child.tag}')
+        strong = p.add_run(text(child))
+        strong.bold = True
+        if tint:
+            shade(strong._r.get_or_add_rPr(), tint)
+        if child.tail:
+            p.add_run(child.tail)
+
+
+def borders(p, **edges):
+    frame = OxmlElement('w:pBdr')
+    for edge, (color, width, space) in edges.items():
+        border = OxmlElement(f'w:{edge}')
+        for attr, value in (('val', 'single'), ('sz', width * 8), ('space', space), ('color', color)):
+            border.set(qn('w:' + attr), str(value))
+        frame.append(border)
+    p._p.get_or_add_pPr().insert_element_before(frame, 'w:shd', 'w:tabs', 'w:spacing')
+
+
+def crest(p, width):
+    """Anchor the decorative mark to the name. The text stays editable and in reading order."""
+    # Word includes the frame in a paragraph's position and rounds its outer edge.
+    picture = p.add_run().add_picture(str(SOURCE.with_name('crest.png')), width=Pt(118), height=Pt(76.6))
+    inline = picture._inline
+    anchor = parse_xml(f'''
+        <wp:anchor {nsdecls('wp')} distT="0" distB="0" distL="0" distR="0"
+            simplePos="0" relativeHeight="1" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1">
+          <wp:simplePos x="0" y="0"/>
+          <wp:positionH relativeFrom="margin"><wp:posOffset>{width + Pt(18.5) - picture.width}</wp:posOffset></wp:positionH>
+          <wp:positionV relativeFrom="paragraph"><wp:posOffset>{Pt(0.5)}</wp:posOffset></wp:positionV>
+          <wp:extent cx="{picture.width}" cy="{picture.height}"/>
+          <wp:wrapNone/>
+        </wp:anchor>''')
+    for tag in ('wp:docPr', 'wp:cNvGraphicFramePr', 'a:graphic'):
+        anchor.append(inline.find(qn(tag)))
+    inline.getparent().replace(inline, anchor)
+
+
+def header(doc, head, width):
+    name = paragraph(doc, 'Title')
+    name.add_run(text(head.find('.//h1')))
+    crest(name, width)
+    position = paragraph(doc, leading=18)
+    role = position.add_run(text(head.find('.//p[@class="role"]')))
+    role.bold, role.font.size = True, Pt(14)
+    role.font.color.rgb = RGBColor.from_string('FFC400')
+    small(position, '    |    ', color='ACAFBD')
+    small(position, text(head.find('.//p[@class="location"]')), color='F6F6FE')
+    for p in (name, position):
+        borders(p, top=(INK, 1, 11), left=(INK, 1, 16), bottom=(INK, 1, 11), right=(INK, 1, 16))
+        shade(p._p.get_or_add_pPr(), INK)
+    links(paragraph(doc, before=7), head.findall('nav/a'), separator='  ·  ')
+    paragraph(doc, before=8).add_run(text(head.find('p[@class="lede"]')))
+
+
+def project(doc, case, palette):
+    key = case.attrib['data-color']
+    p = paragraph(doc, 'Heading 2')
+    borders(p, left=(palette[key], 7, 6))
+    label = p.add_run(text(case.find('.//h3')))
+    label.font.color.rgb = RGBColor.from_string(palette[key + '-ink'])
+    desc = p.add_run('  ' + text(case.find('.//span[@class="description"]')) + '\t')
+    desc.bold, desc.font.size = False, Pt(11.5)
+    small(p, text(case.find('.//span[@class="year"]')), bold=True)
+
+    meta = case.find('div[@class="row meta"]')
+    p = paragraph(doc, before=1)
+    small(p, text(meta.find('p')))
+    if meta.findall('.//a'):
+        p.add_run('\t')
+        links(p, meta.findall('.//a'))
     p.paragraph_format.keep_with_next = True
-    p.paragraph_format.page_break_before = new_page
+    items = case.findall('ul/li')
+    for i, item in enumerate(items):
+        bullet = paragraph(doc, 'List Bullet', before=2 if i else 3)
+        inline(bullet, item, palette.get(key + '-tint'))
+        if i == len(items) - 1:
+            bullet.paragraph_format.space_after = Pt(10)
 
-
-def section(doc, section, W, new_page=False):
-    """One titled block: the projects, the prizes, the tool posters or the stairs."""
-    heading(doc, text(find(section, 'kicker')[0]), new_page=new_page)
-
-    for case in find(section, 'case', 'article'):
-        fill, ink = colours(case)
-        t = table(doc, 1, 2, [70, W - 70])
-        side, main = t.cell(0, 0), t.cell(0, 1)
-        for c in (side, main):
-            shade(c, fill)
-            margins(c, top=4, bottom=4.5, left=5 if c is side else 2, right=2 if c is side else 5)
-        run(first(side), text(find(case, 'case-name')[0]), font=DISPLAY, size=22, bold=True, color=ink, caps=True)
-        run(para(side, before=3, line=1.15), text(find(case, 'case-what')[0]), bold=True, size=8.8, color=ink)
-        tags(side, find(find(find(case, 'case-side')[0], 'tags')[0], 'tag'), ink)
-        for d in find(find(case, 'case-side')[0], 'case-desc', 'p'):
-            run(para(side, before=4, line=1.2), text(d), color=ink)
-        main_el = find(case, 'case-main')[0]
-        p = first(main)
-        label(p, text(find(main_el, 'label')[0]), ink)
-        bottom = OxmlElement('w:pBdr')
-        b = OxmlElement('w:bottom')
-        for k, v in (('val', 'single'), ('sz', '8'), ('space', '3'), ('color', ink)):
-            b.set(qn('w:' + k), v)
-        bottom.append(b)
-        p._p.get_or_add_pPr().insert_element_before(bottom, *PPR_AFTER_BORDER)
-        for d in find(main_el, 'case-desc', 'p'):
-            run(para(main, before=4, line=1.2), text(d), color=ink)
-        plus(main, find(main_el, 'plus')[0].findall('li'), ink)
-        tags(main, find(find(main_el, 'tags')[-1], 'tag'), ink, before=5)
-        para(doc, after=0, line=0.6)
-
-    prizes = find(section, 'prize')
-    if prizes:
-        t = table(doc, 1, len(prizes), [W / len(prizes)] * len(prizes))
-        borders(t, top=(6, 'BFBFBF'))
-        for cell, prize in zip(t.rows[0].cells, prizes):
-            margins(cell, top=3, left=0, right=4, bottom=0)
-            body = prize.find('div')
-            parts = body.findall('p')
-            run(first(cell), text(parts[0]), font=DISPLAY, size=14, bold=True, caps=True)
-            run(para(cell, before=2, line=1.2), text(parts[1]))
-            label(para(cell, before=2), text(parts[2]), '707070')
-
-    posters = find(section, 'tool', 'div')
-    if posters:
-        t = table(doc, 2, 3, [W / 3] * 3)
-        gap(t)
-        for cell, tool in zip([c for r in t.rows for c in r.cells], posters):
-            fill, ink = colours(tool)
-            shade(cell, fill)
-            margins(cell, top=3, right=3.5, bottom=3.5, left=3.5)
-            run(first(cell), text(find(tool, 'd')[0]), font=DISPLAY, size=12, bold=True, color=ink, caps=True)
-            tags(cell, find(tool, 'tag'), ink)
-
-    steps = find(section, 'edu', 'div')
-    if steps:
-        t = table(doc, 1, len(steps), [W / len(steps)] * len(steps))
-        gap(t)
-        for cell, step in zip(t.rows[0].cells, steps):
-            fill, ink = colours(step)
-            shade(cell, fill)
-            margins(cell, top=3, right=3.5, bottom=3.5, left=3.5)
-            cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.TOP
-            p = first(cell)
-            kind = [e for e in step.findall('p') if 'label' in classes(e)]
-            if kind:
-                label(p, text(kind[0]), ink)
-                p = para(cell, before=2)
-            run(p, text(find(step, 'd')[0]), font=DISPLAY, size=10.5, bold=True, color=ink, caps=True)
-            tags(cell, find(step, 'tag'), ink, before=5)
-
-
-def duo(doc, block, W):
-    """Competencies beside the panel about me, as on the PDF's second page."""
-    left, right = block.findall('div')
-    para(doc, before=6, line=0.6)  # Word merges two tables that touch.
-    t = table(doc, 1, 2, [W - 64, 64])
-    l, r = t.rows[0].cells
-    margins(l, top=0, left=0, right=5, bottom=0)
-    margins(r, top=0, left=0, right=0, bottom=0)
-    p = first(l)
-    run(p, text(find(left, 'kicker')[0]), font=DISPLAY, size=19, bold=True, caps=True)
-    plus(l, find(left, 'plus')[0].findall('li'), '000000')
-    p = first(r)
-    run(p, text(find(right, 'kicker')[0]), font=DISPLAY, size=19, bold=True, caps=True)
-    inner = r.add_table(rows=1, cols=1)
-    borders(inner)
-    panel = inner.cell(0, 0)
-    panel.width = Mm(64)
-    shade(panel, PANEL)
-    margins(panel, top=3.5, right=4, bottom=4, left=4)
-    for i, item in enumerate(find(right, 'about')[0].findall('div')):
-        label(first(panel) if i == 0 else para(panel, before=4), text(item.find('dt')), 'A0A0A0')
-        run(para(panel, before=1, line=1.2), text(item.find('dd')), color='FFFFFF')
-
-
-# ------- The resume -------
 
 def build():
-    page = load()
+    source = SOURCE.read_text(encoding='utf-8')
+    palette = dict(re.findall(r'--([a-z-]+):\s*#([\da-fA-F]{6})', source))
+    page = ET.fromstring(re.search(r'<main\b.*?</main>', source, re.S).group())
     doc = Document()
     sec = doc.sections[0]
     sec.page_width, sec.page_height = Mm(210), Mm(297)
-    sec.left_margin = sec.right_margin = Mm(12)
-    sec.top_margin = sec.bottom_margin = Mm(12)
-    W = 186
+    sec.left_margin = sec.right_margin = Mm(16)
+    sec.top_margin, sec.bottom_margin = Mm(8), Mm(13)
+    styles(doc)
+    doc.core_properties.title = re.search(r'<title>(.*?)</title>', source).group(1)
+    doc.core_properties.author = text(page.find('.//h1'))
+    doc.core_properties.comments = ''
+    header(doc, page.find('header'), sec.page_width - sec.left_margin - sec.right_margin)
 
-    normal = doc.styles['Normal']
-    normal.font.name, normal.font.size = BODY, Pt(8.5)
-    normal.element.rPr.rFonts.set(qn('w:hAnsi'), BODY)
-    normal.paragraph_format.space_after = Pt(0)
-    doc.core_properties.title = 'Alexander Makedonskiy — Resume'
-    doc.core_properties.author = 'Alexander Makedonskiy'
+    for section in page.findall('section'):
+        p = paragraph(doc, 'Heading 1', before=11)
+        p.add_run(text(section.find('h2')) + '  ')
+        p.paragraph_format.tab_stops.add_tab_stop(
+            sec.page_width - sec.left_margin - sec.right_margin,
+            WD_TAB_ALIGNMENT.RIGHT, WD_TAB_LEADER.LINES)
+        small(p, '\t', color='9797A4')
+        p.paragraph_format.space_after = Pt(5)
 
-    # Head: the corner words, the name, the role, the links and the lede on one black block.
-    head = find(page, 'head')[0]
-    t = table(doc, 1, 1, [W])
-    cell = t.cell(0, 0)
-    shade(cell, BASE)
-    margins(cell, top=5, right=6, bottom=6, left=6)
-    corners = [text(e) for e in find(find(head, 'head-row')[0], 'd')]
-    p = first(cell)
-    p.paragraph_format.tab_stops.add_tab_stop(Mm(W - 12), alignment=2)
-    run(p, corners[0] + '\t' + corners[1], font=DISPLAY, size=11, bold=True, color='FFFFFF', caps=True)
-    run(para(cell, before=4, line=1.0, align=WD_ALIGN_PARAGRAPH.CENTER), text(find(head, 'word')[0]), font=SERIF, size=34, color='FFFFFF', caps=True)
-    run(para(cell, before=8, line=1.0), text(find(find(head, 'role')[0], 'd')[0]), font=DISPLAY, size=24, bold=True, color='FFFFFF', caps=True)
-    p = para(cell, before=7, line=1.3)
-    for i, a in enumerate(find(head, 'btn', 'a')):
-        if i:
-            run(p, '   ', size=7.5)
-        link(p, a.get('href'), text(a), size=7.5, bold=True, caps=True, spacing=8, color=PALETTE['gold'] if 'btn--gold' in classes(a) else 'FFFFFF')
-    run(para(cell, before=7, line=1.3), text(find(head, 'lede')[0]), size=8.8, color='FFFFFF')
-
-    # The two sheets' blocks in page order, the second sheet starting a new page as the PDF does.
-    for index, sheet in enumerate(page.findall('section')):
-        for number, block in enumerate(sheet):
-            kind = classes(block)
-            if 'section' in kind:
-                section(doc, block, W, new_page=index > 0 and number == 0)
-            elif 'duo' in kind:
-                duo(doc, block, W)
-
-    # The footer: the bars as a strip of the seven colours, then the legal line.
-    para(doc, before=10)
-    bars = find(page, 'bars')[0].findall('i')
-    t = table(doc, 1, len(bars), [W / len(bars)] * len(bars))
-    gap(t, 6)
-    for cell, bar in zip(t.rows[0].cells, bars):
-        shade(cell, PALETTE[re.search(r'--c:var\(--(\w+)\)', bar.get('style')).group(1)])
-        run(first(cell), ' ', size=3)
-    legal = [text(e) for e in find(page, 'foot-legal')[0]]
-    p = para(doc, before=4)
-    p.paragraph_format.tab_stops.add_tab_stop(Mm(W / 2), alignment=1)
-    p.paragraph_format.tab_stops.add_tab_stop(Mm(W), alignment=2)
-    run(p, legal[0] + '\t', size=7.5)
-    link(p, 'https://www.amakedoni.com/', legal[1], size=7, bold=True, caps=True, spacing=16)
-    run(p, '\t' + legal[2], size=7.5)
+        if section.attrib['class'] == 'projects':
+            for case in section.findall('article'):
+                project(doc, case, palette)
+        elif section.attrib['class'] == 'skills':
+            for index, row in enumerate(section.findall('p')):
+                label = row.find('strong')
+                p = paragraph(doc, before=3 if index else 0)
+                p.paragraph_format.tab_stops.add_tab_stop(Pt(91))
+                p.add_run(label.text + '\t').bold = True
+                p.add_run(label.tail.strip())
+        elif section.attrib['class'] == 'education':
+            for index, row in enumerate(section.findall('div')):
+                p = paragraph(doc, before=3 if index else 0)
+                inline(p, row.find('p'))
+                small(p, '\t' + text(row.find('span')), bold=True)
+            inline(paragraph(doc, before=3), section.find('p[@class="honours"]'))
+        else:
+            raise ValueError(f'Unknown section: {section.attrib}')
 
     doc.save(OUTPUT)
     embed_fonts()

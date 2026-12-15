@@ -20,7 +20,7 @@ Static personal portfolio for [amakedoni.com](https://amakedoni.com/). The site 
 - `scripts/` - generators for the three files above.
 - `.github/workflows/github-stats.yml` - refreshes the GitHub statistics every Monday.
 - `sw.js`, `manifest.json` - offline support and PWA metadata.
-- `resume.pdf`, `resume.docx` - downloadable resume files, both generated from `resume/resume.html`: the PDF in the site's style with `node scripts/build-resume.cjs` (Playwright and Chrome, as for the tests), the editable DOCX on white paper with `python3 scripts/build-resume-docx.py` (needs `python-docx`). Edit the HTML, then run both. `resume/fonts/` holds Cyrillic faces the site's Latin subsets lack; the DOCX embeds the TTFs in `resume/fonts/ttf/`.
+- `resume.pdf`, `resume.docx` - a one-page A4 resume and its editable Word copy. Edit `resume/resume.html`, run `node scripts/build-resume.cjs` (Playwright and Chrome) to build the PDF and export the helmet artwork to `resume/crest.png`, then run `python3 scripts/build-resume-docx.py` (python-docx). Both use the same Cyrillic fonts in `resume/fonts/ttf/`. The Word copy uses native headings, paragraphs, tab stops and lists.
 - `tests/portfolio-ui.test.cjs` - browser test suite.
 - `docs/superpowers/` - design specs and historical change plans.
 

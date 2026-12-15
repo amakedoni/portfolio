@@ -1,5 +1,5 @@
 // Service Worker для базового офлайн-режима
-const CACHE_NAME = 'portfolio-v2.22.2';
+const CACHE_NAME = 'portfolio-v2.24.3';
 const urlsToCache = [
   '/',
   '/index.html',
@@ -27,6 +27,7 @@ const urlsToCache = [
   '/assets/stickers/s-window.svg',
   '/assets/images/bust.webp',
   '/assets/images/floor-finly.webp',
+  '/assets/images/floor-spectrum.webp',
   '/assets/images/floor-tablets.webp',
   '/assets/images/floor-cubesat.webp',
   '/assets/images/floor-recognition.webp',
